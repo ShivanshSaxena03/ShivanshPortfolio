@@ -11,4 +11,4 @@ console.log('Copy these server-side environment variables to .env.local or your 
 console.log('ADMIN_PASSWORD_HASH='+hash);
 console.log('ADMIN_TOTP_SECRET='+secret);
 console.log('ADMIN_SECURITY_KEY='+randomToken());
-console.log('\nAlso configure MONGODB_URI, MONGODB_DB and APP_ORIGIN. Never prefix secrets with NEXT_PUBLIC_.');
+console.log('\nAlso configure DATABASE_URL and APP_ORIGIN. Never prefix secrets with NEXT_PUBLIC_.');

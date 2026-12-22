@@ -1,30 +1,28 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
-import { resolve, join, sep } from 'node:path';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { resolve, join } from 'node:path';
+import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
-import { MongoClient } from 'mongodb';
+import { PGlite } from '@electric-sql/pglite';
+import { PGLiteSocketServer } from '@electric-sql/pglite-socket';
 import { passwordHash,encodeBase32,randomToken,totpAt } from '../lib/security.js';
 import { randomBytes } from 'node:crypto';
+import { cleanupExpired } from '../lib/db.js';
 
-const mongodPath=process.env.PORTFOLIO_MONGOD_PATH||'mongod';
 const reserve=()=>new Promise((ok,reject)=>{const s=createServer();s.on('error',reject);s.listen(0,'127.0.0.1',()=>{const port=s.address().port;s.close(()=>ok(port));});});
-const mongoPort=await reserve(),port=await reserve();
+const dbPort=await reserve(),port=await reserve();
 const origin='http://127.0.0.1:'+port;
-const testRoot=resolve('test-results');await mkdir(testRoot,{recursive:true});
-const dbpath=await mkdtemp(join(testRoot,'admin-db-'));
-const dbName='portfolio_admin_test';
-const mongoUri='mongodb://127.0.0.1:'+mongoPort;
-const mongo=spawn(mongodPath,['--bind_ip','127.0.0.1','--port',String(mongoPort),'--dbpath',dbpath,'--logpath',join(dbpath,'mongod.log'),'--quiet'],{windowsHide:true,stdio:'ignore'});
+const databaseUrl='postgresql://postgres@127.0.0.1:'+dbPort+'/postgres';
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
-const client=new MongoClient(mongoUri,{serverSelectionTimeoutMS:1500});
+const db=await PGlite.create();
+const socket=new PGLiteSocketServer({db,host:'127.0.0.1',port:dbPort,maxConnections:10});
 let server,browser;
 try{
-  let ready=false;for(let i=0;i<40;i++){if(mongo.exitCode!==null)throw Error('Test MongoDB exited; see '+dbpath);try{await client.connect();await client.db(dbName).command({ping:1});ready=true;break;}catch{}await pause(250);}
-  assert.ok(ready,'Isolated MongoDB is listening');
+  await socket.start();
+  let ready=false;
   const password=randomToken(),secret=encodeBase32(randomBytes(20));
-  const env={...process.env,MONGODB_URI:mongoUri,MONGODB_DB:dbName,APP_ORIGIN:origin,ADMIN_PASSWORD_HASH:await passwordHash(password),ADMIN_TOTP_SECRET:secret,ADMIN_SECURITY_KEY:randomToken(),OPENROUTER_API_KEY:'',NEXT_TELEMETRY_DISABLED:'1'};
+  const env={...process.env,DATABASE_URL:databaseUrl,APP_ORIGIN:origin,ADMIN_PASSWORD_HASH:await passwordHash(password),ADMIN_TOTP_SECRET:secret,ADMIN_SECURITY_KEY:randomToken(),OPENROUTER_API_KEY:'',NEXT_TELEMETRY_DISABLED:'1'};
   server=spawn(process.execPath,[resolve('node_modules/next/dist/bin/next'),'start','--hostname','127.0.0.1','--port',String(port)],{env,windowsHide:true,stdio:'inherit'});
   ready=false;for(let i=0;i<80;i++){try{if((await fetch(origin+'/admin')).ok){ready=true;break;}}catch{}await pause(250);}assert.ok(ready,'Production server is running');
   const api=(path,{method='GET',data,originHeader=origin,cookie}={})=>fetch(origin+path,{method,headers:{...(originHeader?{origin:originHeader}:{}),...(cookie?{cookie}:{}),...(data!==undefined?{'content-type':'application/json'}:{})},...(data!==undefined?{body:JSON.stringify(data)}:{})});
@@ -40,11 +38,11 @@ try{
   const unsafe=structuredClone(initial.content);unsafe.profile.cv='javascript:alert(1)';
   assert.equal((await api('/api/admin/content',{method:'PUT',cookie,data:{revision:0,content:unsafe}})).status,422);
   assert.equal((await api('/api/admin/content',{method:'PUT',cookie,originHeader:'https://evil.example',data:{revision:0,content:initial.content}})).status,403);
-  assert.equal(await client.db(dbName).collection('portfolio_content').countDocuments(),0);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM portfolio.portfolio_content')).rows[0].n,0);
   const edited=structuredClone(initial.content);edited.clients[0].name='Test Studio';
   const saved=await api('/api/admin/content',{method:'PUT',cookie,data:{revision:0,content:edited}});assert.equal(saved.status,200);assert.equal((await saved.json()).revision,1);
   assert.equal((await api('/api/admin/content',{method:'PUT',cookie,data:{revision:0,content:initial.content}})).status,409,'Stale write rejected');
-  assert.equal((await client.db(dbName).collection('portfolio_content').findOne({_id:'published'})).data.clients[0].name,'Test Studio');
+  assert.equal((await db.query("SELECT data FROM portfolio.portfolio_content WHERE id='published'")).rows[0].data.clients[0].name,'Test Studio');
   browser=await chromium.launch({...process.env.PORTFOLIO_BROWSER_PATH?{executablePath:process.env.PORTFOLIO_BROWSER_PATH}:{channel:process.env.PORTFOLIO_BROWSER_CHANNEL||'chrome'},headless:true});
   const context=await browser.newContext({viewport:{width:1440,height:900},reducedMotion:'reduce'});
   const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -69,7 +67,7 @@ try{
   await page.locator('#inquiry-message').fill('Testing database-backed inquiries.');
   await page.locator('#contact button[type=submit]').click();
   await page.getByText('Inquiry received. Thank you!').waitFor();
-  assert.equal(await client.db(dbName).collection('inquiries').countDocuments(),1);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM portfolio.inquiries')).rows[0].n,1);
   await page.goto(origin+'/admin',{waitUntil:'domcontentloaded'});
   await page.getByRole('navigation',{name:'Dashboard navigation'}).getByRole('button',{name:/Inquiry inbox/}).click();
   await page.getByRole('button',{name:/Demo Client/}).click();
@@ -78,7 +76,13 @@ try{
   await page.getByRole('button',{name:'Mark read'}).click();
   await page.getByRole('button',{name:'Archive',exact:true}).click();
   await page.getByRole('button',{name:'Restore'}).waitFor();
-  const stored=await client.db(dbName).collection('inquiries').findOne({name:'Demo Client'});assert.equal(stored.status,'archived');
+  const stored=(await db.query("SELECT status FROM portfolio.inquiries WHERE name='Demo Client'")).rows[0];assert.equal(stored.status,'archived');
+  // Expired contact data is immediately hidden and can be physically purged.
+  await db.query("INSERT INTO portfolio.inquiries(name,email,mode,kind,message,created_at,expires_at) VALUES('Expired Test','expired@example.com','job','Other','Expired',now()-interval '181 days',now()-interval '1 day')");
+  const inbox=(await (await api('/api/admin/inbox',{cookie})).json()).inquiries;
+  assert.ok(!inbox.some(i=>i.name==='Expired Test'));
+  await cleanupExpired(db);
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM portfolio.inquiries WHERE name='Expired Test'")).rows[0].n,0);
   await page.getByRole('button',{name:'Sign out'}).click();
   await page.getByRole('heading',{name:'Welcome back.'}).waitFor();
   assert.deepEqual(errors,[]);
@@ -88,11 +92,9 @@ try{
   const invalidOrigin=await api('/api/inquiries',{method:'POST',originHeader:'https://evil.example',data:validBody});assert.equal(invalidOrigin.status,403);
   for(let i=0;i<3;i++)assert.equal((await api('/api/inquiries',{method:'POST',data:validBody})).status,201);
   assert.equal((await api('/api/inquiries',{method:'POST',data:validBody})).status,429);
-  const audit=await client.db(dbName).collection('audit_events').countDocuments({action:'content_published'});assert.equal(audit,2);
-  console.log('Admin integration passed: MFA, replay prevention, origin checks, authentication, validation, revision locking, CMS publish, real inquiry storage, inbox status, logout and rate limiting.');
+  const audit=(await db.query("SELECT count(*)::int AS n FROM portfolio.audit_events WHERE action='content_published'")).rows[0].n;assert.equal(audit,2);
+  console.log('Admin integration passed: MFA, replay prevention, origin checks, authentication, validation, revision locking, CMS publish, real inquiry storage, inbox status, retention cleanup, logout and rate limiting.');
 }finally{
-  await browser?.close();await client.close().catch(()=>{});server?.kill();mongo.kill();
-  await pause(1500);
-  const absolute=resolve(dbpath);
-  if(absolute.startsWith(resolve(testRoot)+sep)&&absolute.includes('admin-db-'))await rm(absolute,{recursive:true,force:true,maxRetries:3,retryDelay:500}).catch(()=>{});
+  await browser?.close();server?.kill();
+  await pause(500);await socket.stop();await db.close();
 }

@@ -14,8 +14,7 @@ export async function POST(request){
     const {content}=await readContent(db);const data=validateInquiry(body,content);
     if(!data)throw new HttpError(422,'Check your name, email, message and inquiry type.');
     await takeRate(db,'inquiry-email:'+privateKey(data.email,config.key),3,3600000);
-    const now=new Date();
-    await db.collection('inquiries').insertOne({...data,status:'new',createdAt:now,expiresAt:new Date(now.getTime()+180*86400000)});
+    await db.query("INSERT INTO portfolio.inquiries(name,email,mode,kind,message,created_at,expires_at) VALUES($1,$2,$3,$4,$5,now(),now()+interval '180 days')",[data.name,data.email,data.mode,data.kind,data.message]);
     return json({ok:true},201);
   }catch(e){return errorResponse(e);}
 }

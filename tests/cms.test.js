@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { DEFAULT_CONTENT,validateContent,answerFromContent,CONTENT_SCHEMA,blankField } from '../lib/cms-schema.js';
 import { passwordHash,verifyPassword,encodeBase32,decodeBase32,totpAt,matchTotp,originMatches,readJson,privateKey,getSecurityConfig,randomToken } from '../lib/security.js';
 import { validateInquiry } from '../lib/inquiry-validation.js';
+import { connectionOptions } from '../lib/db.js';
 
 test('default CMS content is valid and all editable fields have a descriptor',()=>{
   assert.equal(validateContent(DEFAULT_CONTENT).ok,true);
@@ -12,7 +13,7 @@ test('default CMS content is valid and all editable fields have a descriptor',()
   copy.projects=[];assert.equal(validateContent(copy).ok,true);
   assert.match(answerFromContent('client projects','freelance',copy),/New client/);
 });
-test('content validation rejects unsafe links, arbitrary keys, oversized lists and MongoDB operators',()=>{
+test('content validation rejects unsafe links, arbitrary keys, oversized lists and unexpected operators',()=>{
   for(const link of ['javascript:alert(1)','data:text/html,Hello','https://user:pass@example.com','http://example.com']){
     const data=structuredClone(DEFAULT_CONTENT);data.profile.cv=link;
     assert.equal(validateContent(data).ok,false);
@@ -53,4 +54,13 @@ test('inquiries require valid email, published type, bounded message and plain v
   assert.equal(validateInquiry({...good,name:{$ne:null}},DEFAULT_CONTENT),null);
   assert.equal(validateInquiry({...good,kind:'unknown'},DEFAULT_CONTENT),null);
   assert.equal(validateInquiry({...good,message:'x'.repeat(1801)},DEFAULT_CONTENT),null);
+});
+
+test('Neon connections enforce certificate-verified TLS while local tests can use loopback',()=>{
+  const options=connectionOptions('postgresql://test:example@example-pooler.neon.tech/neondb?sslmode=disable');
+  assert.equal(new URL(options.connectionString).searchParams.get('sslmode'),'verify-full');
+  assert.equal(options.ssl.rejectUnauthorized,true);
+  assert.equal(options.enableChannelBinding,true);
+  assert.equal(connectionOptions('postgresql://postgres@127.0.0.1/postgres').ssl,false);
+  assert.throws(()=>connectionOptions('https://example.com'));
 });

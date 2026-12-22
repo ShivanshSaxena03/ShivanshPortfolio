@@ -13,8 +13,8 @@
     "test:admin": "node tests/admin-smoke.js"
   },
   "dependencies": {
-    "mongodb": "^6.21.0",
     "next": "^16.0.0",
+    "pg": "^8.23.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },
@@ -22,6 +22,8 @@
     "node": ">=20.9.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "@electric-sql/pglite-socket": "^0.3.4",
     "playwright-core": "^1.66.1"
   }
 }

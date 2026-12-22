@@ -15,11 +15,11 @@ Open http://localhost:3000. The public portfolio works without a database using 
 
 ## First-time CMS setup
 
-1. Create a MongoDB Atlas cluster (or use an existing MongoDB deployment). Create a dedicated database user with read/write permission only for the portfolio database. Restrict network access to the application's permitted outbound addresses where possible; use TLS in production.
-2. Copy `.env.example` to `.env.local` for local development. Enter your private MongoDB URI and a database name, such as `shivansh_portfolio`. Never commit your credentials.
+1. Create a dedicated [Neon Postgres](https://console.neon.tech/) project (or an isolated database in your existing Neon project). In the Neon Console select Connect, enable the pooled connection option, and copy the private PostgreSQL URL. Do not share it or commit it. Use a role dedicated to this database with permission to create the portfolio schema and its tables. Remote connections enforce TLS certificate and hostname verification.
+2. Copy `.env.example` to `.env.local` for local development. Set `DATABASE_URL` to your private pooled Neon connection string. Never commit your credentials.
 3. Run `npm run admin:credentials` **privately** in your terminal. It generates a strong admin password, scrypt password hash, time-based authenticator secret, and security key. Save the password in a password manager. Add the generated secret to an authenticator app as a time-based account (SHA1, 6 digits, 30 seconds). Keep a secure offline recovery copy.
 4. Set `ADMIN_PASSWORD_HASH`, `ADMIN_TOTP_SECRET`, and `ADMIN_SECURITY_KEY` from the generated values. Set `APP_ORIGIN` to the exact canonical URL (no trailing slash), e.g. `http://localhost:3000` locally or `https://shivanshsaxena.dev` if that is the deployed canonical hostname.
-5. Restart Next.js. Open `/admin`, sign in with the generated password and current authenticator code, edit the content, and select **Publish changes**.
+5. Restart Next.js. Open `/admin`, sign in with the generated password and current authenticator code, edit the content, and select **Publish changes**. The first database access automatically creates the isolated `portfolio` PostgreSQL schema and its tables; no manual SQL migration is required.
 
 Use a new authenticator code for each login. Changing the password hash, TOTP secret, or security key invalidates existing sessions. If credentials are lost, regenerate them privately and replace the environment variables. There is no public password reset or registration endpoint.
 
@@ -31,9 +31,9 @@ If the database is unavailable, the public portfolio uses the initial built-in c
 
 ## Contact form and data storage
 
-The previous contact form only opened a pre-filled email draft. There are no historical submissions stored by that version. With the new CMS enabled, both public forms send data to `POST /api/inquiries` and persist it in the configured MongoDB database.
+The previous contact form only opened a pre-filled email draft. There are no historical submissions stored by that version. With the new CMS enabled, both public forms send data to `POST /api/inquiries` and persist it in your configured Neon PostgreSQL database, specifically `portfolio.inquiries`.
 
-| Collection | Purpose | Retention |
+| PostgreSQL table (portfolio schema) | Purpose | Retention |
 | --- | --- | --- |
 | `portfolio_content` | Published content and revision | Until replaced |
 | `inquiries` | Name, email, inquiry type, portfolio mode, message, status, timestamps | 180 days or manual deletion |
@@ -42,7 +42,7 @@ The previous contact form only opened a pre-filled email draft. There are no his
 | `admin_state` | Latest accepted authenticator counter per credential generation | Until removed by operator |
 | `audit_events` | Authentication and management activity, without message bodies or credentials | 90 days |
 
-MongoDB TTL cleanup runs asynchronously. The dashboard's Inquiry inbox supports reading, archiving, restoring, deleting, and replying via the installed email client. No email is automatically sent. Without configuration, the public form offers a direct email link instead. Database backups and restoration are the operator's responsibility.
+Expired inquiry and audit records are immediately excluded from reads. PostgreSQL rows are removed by the application's activity-driven retention cleanup (at most once per hour per running instance; if there is no traffic, deletion waits until the next database request). Sessions also expire after 30 minutes of inactivity. For strict wall-clock deletion, run a scheduled cleanup job against Neon. The dashboard's Inquiry inbox supports reading, archiving, restoring, deleting, and replying via the installed email client. No email is automatically sent. Without configuration, the public form offers a direct email link instead. Neon backups and restoration are the operator's responsibility.
 
 ## Security controls
 
@@ -56,7 +56,7 @@ Use an HTTPS production origin and Vercel's platform-provided client IP header. 
 
 ## Deployment
 
-Deploy as a Next.js project on Vercel. Set the private database and admin environment variables under Project Settings > Environment Variables, for the correct deployment environment. Set `APP_ORIGIN` to the actual HTTPS canonical domain, and redirect other hostnames to it. Deploy again after changing configuration. Use separate databases and credentials for preview and production deployments. Verify `/admin`, publishing, and a real contact submission before announcing the CMS upgrade. Never put database or admin secrets under a `NEXT_PUBLIC_` variable.
+Deploy as a Next.js project on Vercel. Set the private Neon `DATABASE_URL` and admin environment variables under Project Settings > Environment Variables, for the correct deployment environment. Set `APP_ORIGIN` to the actual HTTPS canonical domain, and redirect other hostnames to it. Deploy again after changing configuration. Use separate Neon branches/databases and credentials for preview and production deployments. Verify `/admin`, publishing, and a real contact submission before announcing the CMS upgrade. Never put database or admin secrets under a `NEXT_PUBLIC_` variable.
 
 ## Optional AI assistant
 
@@ -71,7 +71,7 @@ npm run test:browser
 npm run test:admin
 ```
 
-Browser tests require Chrome (or set `PORTFOLIO_BROWSER_CHANNEL=msedge` / `PORTFOLIO_BROWSER_PATH`). The admin integration test requires a local MongoDB executable on PATH (or set `PORTFOLIO_MONGOD_PATH`). It starts an isolated ephemeral test database and production server with random credentials, exercises authentication, publishing, inquiry persistence and rate limits, then cleans up. Optional `PORTFOLIO_SCREENSHOTS_DIR` saves review screenshots. Never run this test against a production database.
+Browser tests require Chrome (or set `PORTFOLIO_BROWSER_CHANNEL=msedge` / `PORTFOLIO_BROWSER_PATH`). The admin integration test starts an isolated in-memory PostgreSQL engine (PGlite) with a local PostgreSQL wire-protocol socket and a production server with random credentials. It exercises authentication, publishing, inquiry persistence, retention and rate limits, then cleans up. No Neon account or remote database is contacted by the test. Optional `PORTFOLIO_SCREENSHOTS_DIR` saves review screenshots. Never run this test against a production database.
 
 ## Project layout
 
