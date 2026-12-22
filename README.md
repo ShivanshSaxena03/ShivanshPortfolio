@@ -21,7 +21,7 @@ Open http://localhost:3000. The public portfolio works without a database using 
 4. Set `ADMIN_PASSWORD_HASH`, `ADMIN_TOTP_SECRET`, and `ADMIN_SECURITY_KEY` from the generated values. Set `APP_ORIGIN` to the exact canonical URL (no trailing slash), e.g. `http://localhost:3000` locally or `https://shivanshsaxena.dev` if that is the deployed canonical hostname.
 5. Restart Next.js. Open `/admin`, sign in with the generated password and current authenticator code, edit the content, and select **Publish changes**. The first database access automatically creates the isolated `portfolio` PostgreSQL schema and its tables; no manual SQL migration is required.
 
-Use a new authenticator code for each login. Changing the password hash, TOTP secret, or security key invalidates existing sessions. If credentials are lost, regenerate them privately and replace the environment variables. There is no public password reset or registration endpoint.
+Use a new authenticator code for each login. After the first login, open **Security settings** to choose your own password, replace the authenticator, or sign out all sessions. Each change requires the current password and a fresh authenticator code; replacing 2FA also requires proof of the new authenticator. The password must be at least 12 characters. Changes revoke all sessions immediately. New password hashes and the encrypted authenticator secret are saved in `portfolio.admin_credentials`, protected by `ADMIN_SECURITY_KEY`, without a code change or redeployment. Keep that root key and the Vercel bootstrap variables private. If locked out, regenerate all three bootstrap credentials privately, replace them in Vercel, and redeploy; their new generation intentionally overrides the database credentials. There is no public password reset or registration endpoint. Do not roll back to a release that predates database-backed credentials, since it would accept the old bootstrap credentials.
 
 ## Content management
 
@@ -40,6 +40,7 @@ The previous contact form only opened a pre-filled email draft. There are no his
 | `admin_sessions` | Hashed session identifiers and expiration | Maximum 8 hours |
 | `rate_limits` | Atomic request counters and expiration | Short-lived |
 | `admin_state` | Latest accepted authenticator counter per credential generation | Until removed by operator |
+| `admin_credentials` | Owner password hash and encrypted authenticator override, linked to Vercel bootstrap generation | Until replaced |
 | `audit_events` | Authentication and management activity, without message bodies or credentials | 90 days |
 
 Expired inquiry and audit records are immediately excluded from reads. PostgreSQL rows are removed by the application's activity-driven retention cleanup (at most once per hour per running instance; if there is no traffic, deletion waits until the next database request). Sessions also expire after 30 minutes of inactivity. For strict wall-clock deletion, run a scheduled cleanup job against Neon. The dashboard's Inquiry inbox supports reading, archiving, restoring, deleting, and replying via the installed email client. No email is automatically sent. Without configuration, the public form offers a direct email link instead. Neon backups and restoration are the operator's responsibility.
@@ -47,6 +48,7 @@ Expired inquiry and audit records are immediately excluded from reads. PostgreSQ
 ## Security controls
 
 - Owner-only password and mandatory TOTP; salted memory-hard scrypt hashes; TOTP replay prevention.
+- Security settings require password and fresh TOTP verification, use independent persisted rate limits and serialize credential changes with logins. Authenticator enrollment tickets are session-bound and expire after ten minutes; new secrets are encrypted with AES-256-GCM at rest. Credential changes revoke all existing sessions.
 - Opaque randomly generated sessions with hashed database identifiers, HTTP-only SameSite Strict cookies, Secure host-only cookies on HTTPS, 30-minute idle expiration and 8-hour absolute expiration; server-side logout.
 - Authentication on every administrative API, exact-origin validation for mutations, JSON-only bounded request bodies, allowlisted data schemas and HTTPS-only links, optimistic concurrency, and no public access to inquiry records.
 - Database-backed rate limiting shared across instances: login 5 attempts per IP and 25 globally per 15 minutes; admin API 180 requests per IP per minute; publish 15 per minute; contact 5 per IP per 15 minutes, 3 per email per hour, 150 globally per hour. Fixed windows may permit bursts at their boundary. Limits fail closed on database outages; network-level DDoS mitigation is a separate hosting concern.

@@ -77,13 +77,18 @@ try{
   await page.getByRole('button',{name:'Archive',exact:true}).click();
   await page.getByRole('button',{name:'Restore'}).waitFor();
   const stored=(await db.query("SELECT status FROM portfolio.inquiries WHERE name='Demo Client'")).rows[0];assert.equal(stored.status,'archived');
+  await page.getByRole('navigation',{name:'Dashboard navigation'}).getByRole('button',{name:'Security settings',exact:true}).click();
+  await page.getByRole('heading',{name:'Security settings',exact:true}).waitFor();
+  await page.getByLabel('New password',{exact:true}).waitFor();
+  await page.getByRole('button',{name:/Replace authenticator/}).click();
+  await page.getByRole('button',{name:'Generate setup key'}).waitFor();
   // Expired contact data is immediately hidden and can be physically purged.
   await db.query("INSERT INTO portfolio.inquiries(name,email,mode,kind,message,created_at,expires_at) VALUES('Expired Test','expired@example.com','job','Other','Expired',now()-interval '181 days',now()-interval '1 day')");
   const inbox=(await (await api('/api/admin/inbox',{cookie})).json()).inquiries;
   assert.ok(!inbox.some(i=>i.name==='Expired Test'));
   await cleanupExpired(db);
   assert.equal((await db.query("SELECT count(*)::int AS n FROM portfolio.inquiries WHERE name='Expired Test'")).rows[0].n,0);
-  await page.getByRole('button',{name:'Sign out'}).click();
+  await page.getByRole('button',{name:'Sign out',exact:true}).click();
   await page.getByRole('heading',{name:'Welcome back.'}).waitFor();
   assert.deepEqual(errors,[]);
   assert.equal((await api('/api/admin/session',{method:'DELETE',cookie})).status,200);
@@ -93,6 +98,44 @@ try{
   for(let i=0;i<3;i++)assert.equal((await api('/api/inquiries',{method:'POST',data:validBody})).status,201);
   assert.equal((await api('/api/inquiries',{method:'POST',data:validBody})).status,429);
   const audit=(await db.query("SELECT count(*)::int AS n FROM portfolio.audit_events WHERE action='content_published'")).rows[0].n;assert.equal(audit,2);
+  // Separate security scenario: reset only rate counters in the isolated test DB.
+  await db.query('DELETE FROM portfolio.rate_limits');
+  async function freshSecretCode(s){
+    const {rows:[row]}=await db.query("SELECT max(counter)::text AS latest FROM portfolio.admin_state");
+    const latest=Number(row.latest||0);
+    while(Math.floor(Date.now()/30000)+1<=latest)await pause(500);
+    return totpAt(s,Math.floor(Date.now()/30000)+1);
+  }
+  const securityLogin=await api('/api/admin/session',{method:'POST',data:{password,code:await freshSecretCode(secret)}});
+  assert.equal(securityLogin.status,200);
+  const securityCookie=securityLogin.headers.get('set-cookie').split(';')[0];
+  assert.equal((await api('/api/admin/security')).status,401);
+  assert.equal((await api('/api/admin/security',{method:'POST',originHeader:'https://evil.example',cookie:securityCookie,data:{action:'revoke'}})).status,403);
+  assert.equal((await api('/api/admin/security',{method:'POST',cookie:securityCookie,data:{action:'password',currentPassword:password,code:'000000',newPassword:'password'}})).status,422);
+  const replacement='Correct Horse Battery 77!';
+  const change=await api('/api/admin/security',{method:'POST',cookie:securityCookie,data:{action:'password',currentPassword:password,code:await freshSecretCode(secret),newPassword:replacement}});
+  assert.equal(change.status,200);assert.match(change.headers.get('set-cookie'),/Max-Age=0/i);
+  assert.equal((await api('/api/admin/security',{cookie:securityCookie})).status,401);
+  const savedCred=(await db.query('SELECT password_hash,totp_encrypted FROM portfolio.admin_credentials')).rows[0];
+  assert.notEqual(savedCred.password_hash,replacement);assert.match(savedCred.password_hash,/^scrypt:/);assert.ok(!savedCred.totp_encrypted.includes(secret));
+  const nextCode=await freshSecretCode(secret);
+  assert.equal((await api('/api/admin/session',{method:'POST',data:{password,code:nextCode}})).status,401,'Old password rejected');
+  const replacementLogin=await api('/api/admin/session',{method:'POST',data:{password:replacement,code:nextCode}});assert.equal(replacementLogin.status,200);
+  const newCookie=replacementLogin.headers.get('set-cookie').split(';')[0];
+  const prepared=await api('/api/admin/security',{method:'POST',cookie:newCookie,data:{action:'prepare_totp'}});assert.equal(prepared.status,200);
+  const enrollment=await prepared.json();assert.notEqual(enrollment.secret,secret);
+  const securityCode=await freshSecretCode(secret);
+  const newAuthCode=totpAt(enrollment.secret,Math.floor(Date.now()/30000)-1);
+  const rotation=await api('/api/admin/security',{method:'POST',cookie:newCookie,data:{action:'totp',ticket:enrollment.ticket,currentPassword:replacement,code:securityCode,newCode:newAuthCode}});
+  assert.equal(rotation.status,200);
+  assert.equal((await api('/api/admin/security',{cookie:newCookie})).status,401);
+  // A new TOTP secret uses its independent counter generation.
+  const finalCode=totpAt(enrollment.secret,Math.floor(Date.now()/30000));
+  const finalLogin=await api('/api/admin/session',{method:'POST',data:{password:replacement,code:finalCode}});assert.equal(finalLogin.status,200);
+  const finalCookie=finalLogin.headers.get('set-cookie').split(';')[0];
+  const revoke=await api('/api/admin/security',{method:'POST',cookie:finalCookie,data:{action:'revoke',currentPassword:replacement,code:totpAt(enrollment.secret,Math.floor(Date.now()/30000)+1)}});assert.equal(revoke.status,200);
+  assert.equal((await api('/api/admin/security',{cookie:finalCookie})).status,401);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM portfolio.admin_sessions')).rows[0].n,0);
   console.log('Admin integration passed: MFA, replay prevention, origin checks, authentication, validation, revision locking, CMS publish, real inquiry storage, inbox status, retention cleanup, logout and rate limiting.');
 }finally{
   await browser?.close();server?.kill();
