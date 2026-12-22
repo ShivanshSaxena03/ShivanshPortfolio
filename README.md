@@ -34,7 +34,7 @@ Optional `PORTFOLIO_SCREENSHOTS_DIR` saves local preview screenshots.
 - App Router layout and metadata, React components and state, and a responsive CSS design system.
 - Original procedurally rendered voxel terrain, distinct engineer and builder structures, pointer parallax, floating blocks, pixel tile transitions, and scroll reveals. Canvas geometry is cached; rendering pauses offscreen and respects reduced-motion preferences.
 - Recruiter mode: résumé, three internships, selected projects, skills, education, and certifications.
-- Freelancer mode: full-stack web applications, AI integrations and automation, product case studies, service details, process, and project inquiry.
+- Freelancer mode: dedicated Mahalaxmi Interiors client case study, web development, graphic design, video editing, AI and automation services, delivery process, and project inquiry. Original scroll-reactive canvas motion graphics are scoped to freelance mode and respect reduced motion. Client illustration depicts service scope, not actual delivered assets.
 - Mode-specific CTA, content, and contact form. The form creates a pre-filled email draft; it does not collect or store submissions.
 - The standalone client-side portfolio assistant answers common questions from the portfolio data. The optional Next.js API route adds OpenRouter-backed conversational responses, with a server-side key.
 
@@ -51,7 +51,8 @@ Import the repository into Vercel as a Next.js project. No separate FastAPI serv
 ## Project layout
 
 - `app/layout.jsx`, `app/page.jsx`: Next.js App Router entry points and metadata.
-- `components/Portfolio.jsx`: interactive portfolio sections, mode state, project filtering, navigation, and contact flow.
+- `components/Portfolio.jsx`: interactive portfolio sections, mode state, recruiter project filtering, navigation, and contact flow.
+- `components/Freelance.jsx`: client case study, services, process, and scroll-driven canvas motion graphics.
 - `components/VoxelWorld.jsx`, `lib/voxel.js`: original canvas-based voxel motion graphics and project illustrations.
 - `lib/portfolio-data.js`: profile, projects, skills, experience, and local assistant knowledge.
 - `app/api/chat/route.js`, `lib/chat-validation.js`: optional server-side conversational AI route.
