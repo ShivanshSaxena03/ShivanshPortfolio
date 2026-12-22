@@ -1,6 +1,6 @@
-# ShivanshPortfolio — Next.js
+# ShivanshPortfolio
 
-An original, animated voxel-inspired developer portfolio for Shivansh Saxena, implemented with **Next.js App Router and React 19**. A cinematic chooser leads visitors into either the recruiter or freelance experience. Both modes use shareable URLs (`?mode=job` and `?mode=freelance`).
+Next.js App Router and React 19 portfolio featuring a recruiter experience and a freelance experience, with original animated voxel scenery and scroll-reactive graphics. Both public modes are available from the homepage or via `/?mode=job` and `/?mode=freelance`.
 
 ## Local development
 
@@ -11,52 +11,74 @@ npm ci
 npm run dev
 ```
 
-Open http://localhost:3000. For a production check:
+Open http://localhost:3000. The public portfolio works without a database using initial content. The admin and contact submission API deliberately fail closed until configuration is complete.
+
+## First-time CMS setup
+
+1. Create a dedicated [Neon Postgres](https://console.neon.tech/) project (or an isolated database in your existing Neon project). In the Neon Console select Connect, enable the pooled connection option, and copy the private PostgreSQL URL. Do not share it or commit it. Use a role dedicated to this database with permission to create the portfolio schema and its tables. Remote connections enforce TLS certificate and hostname verification.
+2. Copy `.env.example` to `.env.local` for local development. Set `DATABASE_URL` to your private pooled Neon connection string. Never commit your credentials.
+3. Run `npm run admin:credentials` **privately** in your terminal. It generates a strong admin password, scrypt password hash, time-based authenticator secret, and security key. Save the password in a password manager. Add the generated secret to an authenticator app as a time-based account (SHA1, 6 digits, 30 seconds). Keep a secure offline recovery copy.
+4. Set `ADMIN_PASSWORD_HASH`, `ADMIN_TOTP_SECRET`, and `ADMIN_SECURITY_KEY` from the generated values. Set `APP_ORIGIN` to the exact canonical URL (no trailing slash), e.g. `http://localhost:3000` locally or `https://shivanshsaxena.dev` if that is the deployed canonical hostname.
+5. Restart Next.js. Open `/admin`, sign in with the generated password and current authenticator code, edit the content, and select **Publish changes**. The first database access automatically creates the isolated `portfolio` PostgreSQL schema and its tables; no manual SQL migration is required.
+
+Use a new authenticator code for each login. Changing the password hash, TOTP secret, or security key invalidates existing sessions. If credentials are lost, regenerate them privately and replace the environment variables. There is no public password reset or registration endpoint.
+
+## Content management
+
+The dashboard edits both portfolio modes: identity, profile links, chooser copy, recruiter/freelancer hero and contact copy, inquiry types, metrics, projects, experience, skills, education, certifications, client case studies, services and freelance process. Lists support adding, removing and reordering; image fields accept HTTPS URLs. Unsaved edits remain in the current browser tab. Publishing validates the full document on the server and updates one versioned database record; conflicting edits are rejected instead of silently overwritten. Refresh the public page to see the latest content. Layout, animation rendering and application code remain in source control.
+
+If the database is unavailable, the public portfolio uses the initial built-in content rather than failing to render; administrative writes and inquiry submissions return an error instead of claiming success.
+
+## Contact form and data storage
+
+The previous contact form only opened a pre-filled email draft. There are no historical submissions stored by that version. With the new CMS enabled, both public forms send data to `POST /api/inquiries` and persist it in your configured Neon PostgreSQL database, specifically `portfolio.inquiries`.
+
+| PostgreSQL table (portfolio schema) | Purpose | Retention |
+| --- | --- | --- |
+| `portfolio_content` | Published content and revision | Until replaced |
+| `inquiries` | Name, email, inquiry type, portfolio mode, message, status, timestamps | 180 days or manual deletion |
+| `admin_sessions` | Hashed session identifiers and expiration | Maximum 8 hours |
+| `rate_limits` | Atomic request counters and expiration | Short-lived |
+| `admin_state` | Latest accepted authenticator counter per credential generation | Until removed by operator |
+| `audit_events` | Authentication and management activity, without message bodies or credentials | 90 days |
+
+Expired inquiry and audit records are immediately excluded from reads. PostgreSQL rows are removed by the application's activity-driven retention cleanup (at most once per hour per running instance; if there is no traffic, deletion waits until the next database request). Sessions also expire after 30 minutes of inactivity. For strict wall-clock deletion, run a scheduled cleanup job against Neon. The dashboard's Inquiry inbox supports reading, archiving, restoring, deleting, and replying via the installed email client. No email is automatically sent. Without configuration, the public form offers a direct email link instead. Neon backups and restoration are the operator's responsibility.
+
+## Security controls
+
+- Owner-only password and mandatory TOTP; salted memory-hard scrypt hashes; TOTP replay prevention.
+- Opaque randomly generated sessions with hashed database identifiers, HTTP-only SameSite Strict cookies, Secure host-only cookies on HTTPS, 30-minute idle expiration and 8-hour absolute expiration; server-side logout.
+- Authentication on every administrative API, exact-origin validation for mutations, JSON-only bounded request bodies, allowlisted data schemas and HTTPS-only links, optimistic concurrency, and no public access to inquiry records.
+- Database-backed rate limiting shared across instances: login 5 attempts per IP and 25 globally per 15 minutes; admin API 180 requests per IP per minute; publish 15 per minute; contact 5 per IP per 15 minutes, 3 per email per hour, 150 globally per hour. Fixed windows may permit bursts at their boundary. Limits fail closed on database outages; network-level DDoS mitigation is a separate hosting concern.
+- Inquiry honeypot, minimal audit events, nonce-based script CSP, frame denial, content type sniffing protection, HSTS in production, no-store and noindex admin pages.
+
+Use an HTTPS production origin and Vercel's platform-provided client IP header. On another host, configure `TRUSTED_IP_HEADER` only if the trusted reverse proxy removes any incoming copy and overwrites it; otherwise clients share a conservative fallback identity. Configure a hosting firewall/WAF and monitor abuse as needed. These measures are defense in depth, not a guarantee against all threats or an independent penetration test.
+
+## Deployment
+
+Deploy as a Next.js project on Vercel. Set the private Neon `DATABASE_URL` and admin environment variables under Project Settings > Environment Variables, for the correct deployment environment. Set `APP_ORIGIN` to the actual HTTPS canonical domain, and redirect other hostnames to it. Deploy again after changing configuration. Use separate Neon branches/databases and credentials for preview and production deployments. Verify `/admin`, publishing, and a real contact submission before announcing the CMS upgrade. Never put database or admin secrets under a `NEXT_PUBLIC_` variable.
+
+## Optional AI assistant
+
+The browser's local assistant uses published portfolio content. To enable optional OpenRouter-backed replies, configure `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` and `NEXT_PUBLIC_PORTFOLIO_AI_ENABLED=true`, plus the configured database/security environment. The server validates payloads, uses shared rate counters and does not include administrative records or inquiries. Visitor chat messages are sent to OpenRouter only when remote AI is enabled.
+
+## Verification
 
 ```sh
 npm test
 npm run build
-npm start
+npm run test:browser
+npm run test:admin
 ```
 
-## Browser smoke test
-
-After the production build, run `npm run test:browser` with Google Chrome installed.
-The smoke test starts a temporary local Next.js server and verifies the animated
-chooser, canvas rendering, recruiter/freelance modes, project filtering, local
-assistant, URL persistence, mobile navigation, and the unconfigured chat API.
-Set `PORTFOLIO_BROWSER_CHANNEL=msedge` for Microsoft Edge or
-`PORTFOLIO_BROWSER_PATH` for another installed Chromium-compatible binary.
-Optional `PORTFOLIO_SCREENSHOTS_DIR` saves local preview screenshots.
-
-## Design and implementation
-
-- App Router layout and metadata, React components and state, and a responsive CSS design system.
-- Original procedurally rendered voxel terrain, distinct engineer and builder structures, pointer parallax, floating blocks, pixel tile transitions, and scroll reveals. Canvas geometry is cached; rendering pauses offscreen and respects reduced-motion preferences.
-- Recruiter mode: résumé, three internships, selected projects, skills, education, and certifications.
-- Freelancer mode: dedicated Mahalaxmi Interiors client case study, web development, graphic design, video editing, AI and automation services, delivery process, and project inquiry. Original scroll-reactive canvas motion graphics are scoped to freelance mode and respect reduced motion. Client illustration depicts service scope, not actual delivered assets.
-- Mode-specific CTA, content, and contact form. The form creates a pre-filled email draft; it does not collect or store submissions.
-- The standalone client-side portfolio assistant answers common questions from the portfolio data. The optional Next.js API route adds OpenRouter-backed conversational responses, with a server-side key.
-
-## Optional AI assistant
-
-Copy `.env.example` to `.env.local` and fill in `OPENROUTER_API_KEY`. Set `NEXT_PUBLIC_PORTFOLIO_AI_ENABLED=true` to enable remote answers. Restart the development server or rebuild after changing the public flag.
-
-`POST /api/chat` validates the request, limits input/history size, applies best-effort per-instance rate limiting, uses a fixed professional portfolio context, and keeps the OpenRouter key on the server. For a high-traffic or distributed production deployment, replace the in-memory limiter with a shared limit store. Without the key or public flag, the local knowledge assistant is still fully usable. Visitors' chat messages are sent to OpenRouter only when remote AI is enabled. Keep `.env.local` private.
-
-## Deployment
-
-Import the repository into Vercel as a Next.js project. No separate FastAPI service is needed. Configure the optional environment variables in Vercel, build and test a preview deployment, and then connect the custom domain only after review. The existing production portfolio at `shivanshsaxena.dev` is not changed by this repository or a feature-branch push.
+Browser tests require Chrome (or set `PORTFOLIO_BROWSER_CHANNEL=msedge` / `PORTFOLIO_BROWSER_PATH`). The admin integration test starts an isolated in-memory PostgreSQL engine (PGlite) with a local PostgreSQL wire-protocol socket and a production server with random credentials. It exercises authentication, publishing, inquiry persistence, retention and rate limits, then cleans up. No Neon account or remote database is contacted by the test. Optional `PORTFOLIO_SCREENSHOTS_DIR` saves review screenshots. Never run this test against a production database.
 
 ## Project layout
 
-- `app/layout.jsx`, `app/page.jsx`: Next.js App Router entry points and metadata.
-- `components/Portfolio.jsx`: interactive portfolio sections, mode state, recruiter project filtering, navigation, and contact flow.
-- `components/Freelance.jsx`: client case study, services, process, and scroll-driven canvas motion graphics.
-- `components/VoxelWorld.jsx`, `lib/voxel.js`: original canvas-based voxel motion graphics and project illustrations.
-- `lib/portfolio-data.js`: profile, projects, skills, experience, and local assistant knowledge.
-- `app/api/chat/route.js`, `lib/chat-validation.js`: optional server-side conversational AI route.
-- `portfolio.css`: responsive visual design.
-- `tests/portfolio.test.js`: Node test suite covering modes, project filters, profile data, assistant answers, and API validation; `tests/browser-smoke.js` verifies the production app.
-
-The public phone number has been omitted from the new site's contact details and assistant context. The existing résumé link is retained as requested; edit that document separately if its public phone number should also be removed.
+- `app/page.jsx`, `components/Portfolio.jsx`, `components/Freelance.jsx`: the public portfolio.
+- `app/admin/page.jsx`, `components/AdminDashboard.jsx`, `components/admin.css`: the responsive management interface.
+- `lib/cms-schema.js`, `lib/db.js`: typed content schema and persistence.
+- `lib/security.js`, `lib/admin-auth.js`, `proxy.js`: authentication, rate limiting, CSP and request safeguards.
+- `app/api/admin/`, `app/api/inquiries/`: private administration and public submission endpoints.
+- `scripts/admin-credentials.mjs`: local credential generator.
+- `tests/`: unit and production-browser tests.
