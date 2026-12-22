@@ -6,5 +6,8 @@ __pycache__/
 .venv/
 .DS_Store
 node_modules/
+.next/
+out/
+.vercel/
 playwright-report/
 test-results/
