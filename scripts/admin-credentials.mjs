@@ -1,0 +1,14 @@
+import { randomBytes } from 'node:crypto';
+import { passwordHash, randomToken, encodeBase32 } from '../lib/security.js';
+const password=randomBytes(24).toString('base64url');
+const hash=await passwordHash(password);
+const secret=encodeBase32(randomBytes(20));
+console.log('\nStore the generated password in your password manager. Do not commit or share these values.');
+console.log('\nAdmin password: '+password+'\n');
+console.log('Add an authenticator account named Portfolio Studio (time-based, SHA1, 6 digits, 30 seconds).');
+console.log('Secret: '+secret+'\n');
+console.log('Copy these server-side environment variables to .env.local or your hosting provider:');
+console.log('ADMIN_PASSWORD_HASH='+hash);
+console.log('ADMIN_TOTP_SECRET='+secret);
+console.log('ADMIN_SECURITY_KEY='+randomToken());
+console.log('\nAlso configure MONGODB_URI, MONGODB_DB and APP_ORIGIN. Never prefix secrets with NEXT_PUBLIC_.');

@@ -5,12 +5,15 @@
   "type": "module",
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "next build --webpack",
     "start": "next start",
-    "test": "node --test tests/portfolio.test.js",
-    "test:browser": "node tests/browser-smoke.js"
+    "test": "node --test tests/portfolio.test.js tests/cms.test.js",
+    "test:browser": "node tests/browser-smoke.js",
+    "admin:credentials": "node scripts/admin-credentials.mjs",
+    "test:admin": "node tests/admin-smoke.js"
   },
   "dependencies": {
+    "mongodb": "^6.21.0",
     "next": "^16.0.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"

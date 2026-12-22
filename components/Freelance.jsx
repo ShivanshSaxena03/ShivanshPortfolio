@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { CLIENT_WORK, FREELANCE_SERVICES } from '../lib/portfolio-data';
+
 
 // A scroll-driven, original motion graphic. It renders only on demand, caps
 // pixel density and freezes in reduced-motion mode instead of running a loop.
@@ -70,42 +70,40 @@ export function FreelanceMotion() {
   return <div className="freelance-motion" aria-hidden="true"><canvas ref={ref}/><div className="motion-vignette"/></div>;
 }
 
-function SectionHeading({ title, intro }) {
-  return <div className="section-heading reveal"><h2>{title}</h2><p>{intro}</p></div>;
+function SectionHeading({title,intro,eyebrow}){
+  return <div className="section-heading reveal"><div>{eyebrow&&<p className="eyebrow">{eyebrow}</p>}<h2>{title}</h2></div><p>{intro}</p></div>;
 }
-
-export function ClientWork() {
+function ClientArt({client}){
+  let domain='Website';try{domain=new URL(client.url).hostname;}catch{}
+  return <div className="client-art" aria-hidden="true"><div className="client-orbit"/><div className="creative-board">
+    <div className="creative-browser"><div className="browser-bar"><i/><i/><i/><span>{domain}</span></div><div className="browser-content"><div className="interior-mark"><span>{client.name.split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</span><div>{client.name.toUpperCase()}</div></div><div className="interior-shapes"><i/><i/><i/></div><div className="interior-caption">{client.deliverables[0]?.title.toUpperCase()}</div></div></div>
+    {client.deliverables[1]&&<div className="design-sample"><div className="design-forms"><i/><i/><i/></div><span>{client.deliverables[1].title.toUpperCase()}</span></div>}
+    {client.deliverables[2]&&<div className="edit-sample"><div className="edit-screen"><span>▶</span></div><div className="edit-track"><i/><i/><i/><i/></div><span>{client.deliverables[2].title.toUpperCase()}</span></div>}
+    </div><span className="art-disclaimer">Illustration of service scope</span></div>;
+}
+export function ClientWork({content}){
+  const m=content.modes.freelance;
   return <section id="work" className="section section-pad freelance-work">
-    <SectionHeading title="Selected client work." intro="Digital experiences and visual content built around a real business."/>
-    <article className="client-case reveal">
-      <div className="client-art" aria-hidden="true">
-        <div className="client-orbit"/>
-        <div className="creative-board">
-          <div className="creative-browser"><div className="browser-bar"><i/><i/><i/><span>mahalaxminterior.in</span></div><div className="browser-content"><div className="interior-mark"><span>MI</span><div>MAHALAXMI<br/>INTERIORS</div></div><div className="interior-shapes"><i/><i/><i/></div><div className="interior-caption">WEB DEVELOPMENT</div></div></div>
-          <div className="design-sample"><div className="design-forms"><i/><i/><i/></div><span>GRAPHIC DESIGN</span></div>
-          <div className="edit-sample"><div className="edit-screen"><span>▶</span></div><div className="edit-track"><i/><i/><i/><i/></div><span>VIDEO EDITING</span></div>
-        </div>
-        <span className="art-disclaimer">Illustration of service scope</span>
-      </div>
-      <div className="client-copy"><p className="eyebrow">FEATURED CLIENT · INTERIOR DESIGN</p><h3>{CLIENT_WORK.name}</h3><p>{CLIENT_WORK.description}</p>
-      <div className="case-deliverables">{CLIENT_WORK.deliverables.map(d=><div key={d.title}><span className="deliverable-dot"/><div><strong>{d.title}</strong><p>{d.description}</p></div></div>)}</div>
-      <a className="button primary" href={CLIENT_WORK.url} target="_blank" rel="noopener noreferrer">Visit client website <span aria-hidden="true">↗</span></a></div>
-    </article>
+    <SectionHeading title={m.workTitle} intro={m.workIntro}/>
+    <div className="client-cases">{content.clients.map((client,i)=><article className="client-case reveal" key={i}>
+      {client.image?<div className="client-art client-photo"><img src={client.image} alt={client.name+' case study'} loading="lazy" referrerPolicy="no-referrer"/></div>:<ClientArt client={client}/>}
+      <div className="client-copy"><p className="eyebrow">CLIENT · {client.industry.toUpperCase()}</p><h3>{client.name}</h3><p>{client.description}</p>
+      <div className="case-deliverables">{client.deliverables.map((d,j)=><div key={j}><span className="deliverable-dot"/><div><strong>{d.title}</strong><p>{d.description}</p></div></div>)}</div>
+      {client.url&&<a className="button primary" href={client.url} target="_blank" rel="noopener noreferrer">Visit client website <span aria-hidden="true">↗</span></a>}</div>
+    </article>)}</div>{!content.clients.length&&<p className="empty-public">No client case studies published yet.</p>}
   </section>;
 }
-
-export function FreelanceServices() {
+export function FreelanceServices({content}){
   return <section id="services" className="section section-pad freelance-services">
-    <SectionHeading title="Make your business stand out." intro="From a polished online presence to useful software and content, choose the support you need."/>
-    <div className="freelance-service-grid">{FREELANCE_SERVICES.map((s,i)=><article className="creative-service reveal" key={s.id} style={{'--delay':`${(i%3)*65}ms`}}><div className={`creative-symbol creative-symbol-${s.id}`} aria-hidden="true"><i/><i/><i/></div><h3>{s.title}</h3><p>{s.description}</p><ul>{s.examples.map(example=><li key={example}>{example}</li>)}</ul><a href="#contact" className="text-link">Discuss this service ↗</a></article>)}</div>
+    <SectionHeading {...content.freelance.servicesHeading}/>
+    <div className="freelance-service-grid">{content.services.map((s,i)=><article className="creative-service reveal" key={i} style={{'--delay':(i%3)*65+'ms'}}><div className={'creative-symbol creative-symbol-'+s.id} aria-hidden="true"><i/><i/><i/></div><h3>{s.title}</h3><p>{s.description}</p><ul>{s.examples.map((example,j)=><li key={j}>{example}</li>)}</ul><a href="#contact" className="text-link">Discuss this service ↗</a></article>)}</div>
   </section>;
 }
-
-export function FreelanceProcess() {
-  const steps=[['Discover','Understand your audience, goals, references and scope.'],['Create','Develop the website, design direction or edit; share work in progress.'],['Refine','Review feedback and make agreed revisions before delivery.'],['Deliver','Hand over final assets, website or source files and agreed support.']];
-  return <section id="process" className="section section-pad freelance-process"><SectionHeading title="A clear path from brief to delivery." intro="Direct communication and defined deliverables, without unnecessary complexity."/><div className="creative-process-grid">{steps.map(([title,description],i)=><article key={title} className="creative-step reveal"><span className="step-index">0{i+1}</span><h3>{title}</h3><p>{description}</p></article>)}</div></section>;
+export function FreelanceProcess({content}){
+  const {process,processHeading}=content.freelance;
+  return <section id="process" className="section section-pad freelance-process"><SectionHeading {...processHeading}/><div className="creative-process-grid">{process.map(({title,description},i)=><article key={i} className="creative-step reveal"><span className="step-index">{String(i+1).padStart(2,'0')}</span><h3>{title}</h3><p>{description}</p></article>)}</div></section>;
 }
-
-export function FreelanceAbout() {
-  return <section id="about" className="section section-pad freelance-about"><div className="freelance-about-inner reveal"><div><p className="eyebrow">YOUR CREATIVE & TECHNICAL PARTNER</p><h2>One point of contact.<br/>Multiple capabilities.</h2></div><div><p>I'm Shivansh Saxena, an independent developer and creative freelancer based in India. I bring together website development, graphic design, video editing and technical problem-solving to help businesses establish and improve their digital presence.</p><p>My background in computer science and full-stack development means I can support both visual presentation and the engineering behind it.</p><a href="#contact" className="text-link">Let's discuss what you need ↗</a></div></div></section>;
+export function FreelanceAbout({content}){
+  const {aboutHeading,bio,aboutCta}=content.freelance;
+  return <section id="about" className="section section-pad freelance-about"><div className="freelance-about-inner reveal"><div><p className="eyebrow">{aboutHeading.eyebrow}</p><h2>{aboutHeading.title}</h2>{aboutHeading.intro&&<p>{aboutHeading.intro}</p>}</div><div>{bio.map((p,i)=><p key={i}>{p}</p>)}<a href="#contact" className="text-link">{aboutCta} ↗</a></div></div></section>;
 }

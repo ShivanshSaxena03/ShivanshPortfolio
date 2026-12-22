@@ -56,3 +56,10 @@ html[data-mode=freelance] .contact{background:#1a1f32e3;position:relative;border
 @media(prefers-reduced-motion:reduce){.creative-service:hover{transform:none}.freelance-motion canvas{opacity:.65}}
 @media(max-width:700px){html[data-mode=freelance] .hero{padding-top:90px}html[data-mode=freelance] .chat-launch{width:46px;height:46px;display:grid;place-items:center;padding:0;border-radius:12px}html[data-mode=freelance] .chat-launch>span:last-child{display:none}}
 @media(min-width:1001px){.freelance-service-grid{grid-template-columns:repeat(6,minmax(0,1fr))}.creative-service{grid-column:span 2}.creative-service:nth-last-child(-n+2){grid-column:span 3}}
+.project-art img,.client-photo img{width:100%;height:100%;object-fit:cover;display:block}
+.client-cases{display:grid;gap:22px}
+.client-photo{min-height:360px}
+.client-photo img{position:absolute;inset:0}
+.edu-stat{display:flex;flex-wrap:wrap;gap:14px 20px}.edu-pair{display:flex;gap:9px;align-items:center}
+.empty-public{color:var(--muted)}
+.inquiry-trap{position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden}
