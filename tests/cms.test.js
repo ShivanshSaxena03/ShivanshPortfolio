@@ -4,6 +4,7 @@ import { DEFAULT_CONTENT,validateContent,answerFromContent,CONTENT_SCHEMA,blankF
 import { passwordHash,verifyPassword,encodeBase32,decodeBase32,totpAt,matchTotp,originMatches,readJson,privateKey,getSecurityConfig,randomToken } from '../lib/security.js';
 import { validateInquiry } from '../lib/inquiry-validation.js';
 import { connectionOptions } from '../lib/db.js';
+import { seal,unseal,prepareTotp,checkTotpTicket,newPasswordValid } from '../lib/admin-credentials.js';
 
 test('default CMS content is valid and all editable fields have a descriptor',()=>{
   assert.equal(validateContent(DEFAULT_CONTENT).ok,true);
@@ -36,6 +37,17 @@ test('TOTP matches RFC 6238 SHA-1 vector, accepts adjacent time step but not unr
   assert.equal(matchTotp(secret,'287082',59000),1);
   assert.equal(matchTotp(secret,'abcdef',59000),null);
   assert.equal(matchTotp(secret,'287082',300000),null);
+});
+test('credential encryption authenticates purpose and key; enrollment is session bound',()=>{
+  const config={key:randomToken(),passwordHash:'test hash',totpSecret:encodeBase32(Buffer.alloc(20,7))};
+  const secret=seal(config,'test',config.totpSecret);
+  assert.notEqual(secret,config.totpSecret);assert.equal(unseal(config,'test',secret),config.totpSecret);
+  assert.throws(()=>unseal(config,'other',secret));assert.throws(()=>unseal({...config,key:randomToken()},'test',secret));
+  const {secret:pending,ticket}=prepareTotp(config,'one-session');
+  assert.equal(checkTotpTicket(config,'one-session',ticket),pending);
+  assert.throws(()=>checkTotpTicket(config,'other-session',ticket),{status:422});
+  assert.throws(()=>checkTotpTicket({...config,passwordHash:'new hash'},'one-session',ticket),{status:422});
+  assert.equal(newPasswordValid('a memorable passphrase'),true);assert.equal(newPasswordValid('password12345'),false);assert.equal(newPasswordValid('short'),false);
 });
 test('mutation origin matching rejects cross-site or missing origins and request body is bounded',async()=>{
   const good=new Request('https://portfolio.example/admin',{method:'POST',headers:{origin:'https://portfolio.example','content-type':'application/json'},body:'{"a":1}'});
