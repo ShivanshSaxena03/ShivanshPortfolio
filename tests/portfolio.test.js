@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PROFILE, MODES, PROJECTS, EXPERIENCE, SKILLS, localAnswer } from '../lib/portfolio-data.js';
+import { PROFILE, MODES, PROJECTS, EXPERIENCE, SKILLS, CLIENT_WORK, FREELANCE_SERVICES, localAnswer } from '../lib/portfolio-data.js';
 import { validateChatPayload } from '../lib/chat-validation.js';
 
 test('both portfolio modes contain separate content and inquiry types',()=>{
@@ -35,4 +35,15 @@ test('local assistant responds with verified portfolio facts',()=>{
   assert.match(localAnswer('How can I contact you?'),new RegExp(PROFILE.email.replace('.', '\\.')));
   assert.doesNotMatch(localAnswer('What is your phone number?'),/(?:\+?\d[\s().-]*){10,}/);
   assert.match(localAnswer('Can I see your projects?'),/Freelancer OS/);
+});
+
+test('freelancer mode showcases actual client engagement, not personal projects',()=>{
+  assert.equal(CLIENT_WORK.name,'Mahalaxmi Interiors');
+  assert.equal(CLIENT_WORK.url,'https://mahalaxminterior.in');
+  assert.equal(CLIENT_WORK.deliverables.length,3);
+  assert.ok(FREELANCE_SERVICES.some(s=>s.id==='design'));
+  assert.ok(FREELANCE_SERVICES.some(s=>s.id==='video'));
+  assert.match(localAnswer('Tell me about your projects','freelance'),/Mahalaxmi Interiors/);
+  assert.doesNotMatch(localAnswer('Tell me about your projects','freelance'),/Freelancer OS/);
+  assert.match(localAnswer('services','freelance'),/graphic design, video editing/);
 });
